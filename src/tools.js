@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
-import { globMatcher, inside, isBinary, listFiles } from './files.js';
+import { globMatcher, inside, isBinary, listFiles, nameIn } from './files.js';
 import { t } from './i18n.js';
 import { killTree, which } from './proc.js';
 import { diffLines } from './tui/diff.js';
@@ -26,7 +26,7 @@ const clip = (s, max = MAX_OUTPUT) => (s.length <= max ? s
   : `${s.slice(0, max / 3)}\n\n[... ${s.length - max} characters left out ...]\n\n${s.slice(-(max * 2) / 3)}`);
 
 const full = (ctx, p) => path.resolve(ctx.cwd, p);
-const short = (ctx, p) => { const r = path.relative(ctx.cwd, full(ctx, p)).replace(/\\/g, '/'); return !r ? '.' : r.startsWith('..') ? full(ctx, p) : r; };
+const short = (ctx, p) => { const r = nameIn(ctx.cwd, full(ctx, p)); return path.isAbsolute(r) ? r : r.replace(/\\/g, '/'); };
 const stamp = (file) => { const s = fs.statSync(file); return `${s.mtimeMs}:${s.size}`; };
 
 function readText(file, label) {

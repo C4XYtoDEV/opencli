@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { t } from '../i18n.js';
+import { nameIn } from '../files.js';
 import { killTree, launch, readLines, which } from '../proc.js';
 import { parseUnified } from '../tui/diff.js';
 
@@ -120,7 +121,7 @@ export async function runCodex({ model, effort, mode, cwd, text, state, emit, as
   s.loaded.add(state.id);
   if (state.lost) { delete state.lost; return { lost: true }; }
 
-  const rel = (p) => path.relative(cwd, p) || p;
+  const rel = (p) => nameIn(cwd, p);
   const files = new Map();
   let reply = '', turnId = null, failure = null, finish;
   const finished = new Promise((ok) => { finish = ok; });
@@ -169,7 +170,7 @@ export async function runCodex({ model, effort, mode, cwd, text, state, emit, as
   };
   s.onRequest = async ({ method, params: p }) => {
     if (method === 'item/commandExecution/requestApproval') {
-      const a = await ask({ kind: 'shell', title: bare(p), reason: p.reason, cwd: p.cwd && path.relative(cwd, p.cwd) ? p.cwd : null });
+      const a = await ask({ kind: 'shell', title: bare(p), reason: p.reason, cwd: p.cwd && rel(p.cwd) !== '.' ? p.cwd : null });
       return { decision: a.yes ? (a.always ? 'acceptForSession' : 'accept') : a.stop ? 'cancel' : 'decline' };
     }
     if (method === 'item/fileChange/requestApproval') {

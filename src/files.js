@@ -55,7 +55,14 @@ const real = (p) => {
   }
 };
 /** True when `file` is inside `root`, with links followed. */
-export function inside(root, file) {
-  const rel = path.relative(real(root), real(file));
-  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+export const inside = (root, file) => within(path.relative(real(root), real(file)));
+const within = (rel) => rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+
+/** How to show `file`: relative to `root` when it is in there, in full otherwise. */
+export function nameIn(root, file) {
+  const full = path.resolve(root, file);
+  let rel = path.relative(root, full);
+  // A folder opened through a link has two names, and other programs answer with the real one.
+  if (!within(rel) && inside(root, full)) rel = path.relative(real(root), real(full));
+  return !rel ? '.' : within(rel) ? rel : full;
 }

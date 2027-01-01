@@ -3,7 +3,7 @@
 // permission come over stdin and stdout, so they get the same panel as everything else.
 import fs from 'node:fs';
 import path from 'node:path';
-import { inside } from '../files.js';
+import { inside, nameIn } from '../files.js';
 import { t } from '../i18n.js';
 import { killTree, launch, readLines, which } from '../proc.js';
 import { diffLines } from '../tui/diff.js';
@@ -72,7 +72,7 @@ export function runClaudeCode({ model, effort, mode, cwd, text, state, emit, ask
 
   return new Promise((ok, no) => {
     const child = launch(which('claude'), args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: env(), detached: process.platform !== 'win32' });
-    const rel = (p) => { if (!p) return ''; const r = path.relative(cwd, path.resolve(cwd, p)); return !r ? '.' : r.startsWith('..') ? p : r; };
+    const rel = (p) => (p ? nameIn(cwd, p) : '');
     const calls = new Map();
     let reply = '', result = null, errors = '', stopped = false, input = 0, planFile = null, timer;
     const say = (delta) => { reply += delta; emit({ type: 'text', delta }); };

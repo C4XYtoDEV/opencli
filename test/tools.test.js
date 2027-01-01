@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { problem, runShell, runTool, TOOLS } from '../src/tools.js';
-import { globMatcher, inside } from '../src/files.js';
+import { globMatcher, inside, nameIn } from '../src/files.js';
 
 const WIN = process.platform === 'win32';
 function setup({ mode = 'ask', answer = { yes: true } } = {}) {
@@ -85,11 +85,24 @@ test('reading outside the project asks, also through a link', async () => {
   const { cwd, call, asked } = setup();
   await call('read', { path: path.join(os.homedir(), 'does-not-exist.txt') });
   assert.equal(asked.length, 1);
-  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'opencli-inny-'));
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'opencli-other-'));
   fs.symlinkSync(other, path.join(cwd, 'link'), 'junction');
   assert.equal(inside(cwd, path.join(cwd, 'link', 'file.txt')), false);
   assert.equal(inside(cwd, path.join(cwd, 'new', 'file.txt')), true);
-  assert.equal(inside(cwd, path.join(cwd, '..nazwa')), true);
+  assert.equal(inside(cwd, path.join(cwd, '..name')), true);
+});
+
+test('a project opened through a link still shows short file names', async () => {
+  const { cwd, call } = setup(), link = `${cwd}-link`, real = fs.realpathSync.native(cwd);
+  fs.symlinkSync(cwd, link, 'junction');
+  assert.equal(nameIn(link, path.join(real, 'src', 'a.txt')), path.join('src', 'a.txt'));
+  assert.equal(nameIn(link, 'src/a.txt'), path.join('src', 'a.txt'));
+  assert.equal(nameIn(link, real), '.');
+  assert.equal(nameIn(cwd, path.join(cwd, '..name')), '..name');
+  const away = path.join(path.dirname(cwd), 'away.txt');
+  assert.equal(nameIn(cwd, '../away.txt'), away);
+  assert.match((await call('write', { path: path.join(real, 'b.txt'), content: 'b' })).output, /\bb\.txt/);
+  fs.rmSync(link, { recursive: false, force: true });
 });
 
 test('glob and grep', async () => {
