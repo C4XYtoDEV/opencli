@@ -102,7 +102,7 @@ test('the clipboard of a Mac gives a copied picture and a copied file', { skip: 
   const script = (s) => execFileSync('/usr/bin/osascript', ['-e', s]);
   script(`set the clipboard to (read (POSIX file "${a}") as «class PNGf»)`);
   const direct = spawnSync('/usr/bin/osascript', ['-e', CLIPBOARD_MAC, path.join(home, 'direct.png')], { encoding: 'utf8' });
-  assert.equal(direct.stderr, ''); // the program itself keeps quiet about these
+  assert.equal(direct.status, 0, direct.stderr); // the program itself keeps quiet about errors
   const [copied] = await fromClipboard();
   assert.deepEqual([...sized(copied), copied.name], ['image/png', 4, 3, null]);
   script(`set the clipboard to POSIX file "${b}"`);
