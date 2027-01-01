@@ -1,6 +1,6 @@
-// The text field: multi-line editing, history and folded pastes.
+// The text field: multi-line editing, history, folded pastes and attached pictures.
 import { t } from '../i18n.js';
-import { graphemes, width } from './ansi.js';
+import { graphemes, truncate, width } from './ansi.js';
 
 const FOLD_LINES = 6;
 const FOLD_CHARS = 1200;
@@ -14,10 +14,12 @@ export class Editor {
     this.draft = '';
     this.pastes = new Map();
     this.pasteCount = 0;
+    this.images = new Map();
+    this.imageCount = 0;
   }
 
   set(text, pos = text.length) { this.value = text; this.pos = pos; }
-  clear() { this.set(''); this.hist = -1; this.pastes.clear(); }
+  clear() { this.set(''); this.hist = -1; this.pastes.clear(); this.images.clear(); }
   insert(text) {
     this.value = this.value.slice(0, this.pos) + text + this.value.slice(this.pos);
     this.pos += text.length;
@@ -30,6 +32,32 @@ export class Editor {
     const tag = lines > 1 ? t('paste.lines', id, lines) : t('paste.chars', id, text.length);
     this.pastes.set(tag, text);
     this.insert(tag);
+  }
+
+  /** Puts a picture into the message, shown by its name. */
+  attach(image) {
+    const tag = t('image.tag', ++this.imageCount, image.name && truncate(image.name, 30));
+    this.images.set(tag, { ...image, tag });
+    const before = this.value[this.pos - 1], after = this.value[this.pos];
+    this.insert(`${before && !/\s/.test(before) ? ' ' : ''}${tag}${after && /\s/.test(after) ? '' : ' '}`);
+  }
+
+  /** The pictures still in the text, in the order they stand there. */
+  attached() {
+    return [...this.images.values()].filter((i) => this.value.includes(i.tag)).sort((a, b) => this.value.indexOf(a.tag) - this.value.indexOf(b.tag));
+  }
+
+  /** Brings back a message that could not be sent. */
+  restore(text, images = []) {
+    this.set(text);
+    for (const i of images) this.images.set(i.tag, i);
+  }
+
+  /** How much Backspace takes: a folded paste or a picture goes as a whole. */
+  back() {
+    const before = this.value.slice(0, this.pos);
+    const tag = [...this.pastes.keys(), ...this.images.keys()].find((x) => before.endsWith(x));
+    return tag ? tag.length : this.prev();
   }
 
   /** The text with folded pastes put back. */
@@ -101,7 +129,7 @@ export class Editor {
       case 'end': this.pos = this.lineEnd(); return true;
       case 'up': if (!this.vertical(-1, cols)) this.recall(-1); return true;
       case 'down': if (!this.vertical(1, cols)) this.recall(1); return true;
-      case 'backspace': this.cut(word ? this.wordLeft() : this.pos - this.prev(), this.pos); return true;
+      case 'backspace': this.cut(word ? this.wordLeft() : this.pos - this.back(), this.pos); return true;
       case 'delete': this.cut(this.pos, word ? this.wordRight() : this.pos + this.next()); return true;
     }
     if (k.ctrl) {

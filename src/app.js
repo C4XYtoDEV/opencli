@@ -4,6 +4,7 @@ import path from 'node:path';
 import { compact, runTurn } from './agent.js';
 import { config, HOME, listSessions, loadHistory, newSession, saveConfig, saveHistory, saveKey, saveSession } from './config.js';
 import { listFiles } from './files.js';
+import { fromClipboard, IMAGE_KEY, loadAll, picturesIn, ROOM, weight } from './images.js';
 import { LANGUAGES, lang, setLang, t } from './i18n.js';
 import { hero, INTRO_MS, SPINNER, SWEEP_MS } from './logo.js';
 import { CMD, forget, launch, openUrl, which } from './proc.js';
@@ -21,13 +22,13 @@ import { Markdown, renderMarkdown } from './tui/markdown.js';
 import { Screen } from './tui/screen.js';
 import { Approval, Field, Picker, search } from './ui.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 const CALM_AFTER = SWEEP_MS * 6; // the light stops moving when nobody is typing
 
 export const MODES = ['ask', 'edit', 'plan', 'full'];
 const CYCLE = ['ask', 'edit', 'plan'];
 
-const COMMANDS = ['model', 'connect', 'effort', 'mode', 'new', 'resume', 'compact', 'status', 'language', 'theme', 'logo', 'help', 'exit'];
+const COMMANDS = ['model', 'connect', 'effort', 'mode', 'image', 'new', 'resume', 'compact', 'status', 'language', 'theme', 'logo', 'help', 'exit'];
 const ALIAS = { clear: 'new', quit: 'exit', models: 'model', login: 'connect', lang: 'language' };
 
 const KINDS = ['read', 'glob', 'grep', 'edit', 'write', 'delete', 'shell', 'web', 'other'];
@@ -39,16 +40,19 @@ export const homeShort = (p) => { const h = os.homedir(); return p === h ? '~' :
 const count = (n) => (n >= 1e6 ? t('num.million', (n / 1e6).toFixed(n % 1e6 ? 1 : 0)) : n >= 1000 ? t('num.thousand', Math.round(n / 1000)) : String(n));
 const money = (v) => `$${v < 0.1 ? v.toFixed(3) : v.toFixed(2)}`;
 const time = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? t('time.s', s) : t('time.min', Math.floor(s / 60), s % 60); };
+/** A message without the names of its pictures. */
+const untagged = (text, images) => images.reduce((s, i) => s.replace(i.tag, ''), text).replace(/ {2,}/g, ' ').trim();
 const priceOf = (m) => (m.price?.input != null ? (m.price.input || m.price.output ? `$${+m.price.input.toFixed(2)} / $${+(m.price.output || 0).toFixed(2)}` : t('price.free')) : '');
 
 export class App {
-  constructor({ cwd, session, prompt, mode }) {
+  constructor({ cwd, session, prompt, files = [], mode }) {
     this.cwd = cwd;
     this.screen = new Screen();
     this.editor = new Editor({ history: loadHistory() });
     this.keys = new Keys((ev) => this.onEvent(ev));
     this.session = session || newSession(cwd);
     this.firstPrompt = prompt;
+    this.firstFiles = files;
     this.mode = mode || (CYCLE.includes(config.mode) ? config.mode : 'ask');
     this.model = config.current;
     this.overlay = null;
@@ -85,7 +89,7 @@ export class App {
     if (this.session.history.length) this.replay();
     const ready = this.model && provider(this.model.provider) && status(provider(this.model.provider)) === 'ready';
     if (!ready) this.model = null;
-    const begin = () => { if (!ready) this.connect(true); else if (this.firstPrompt) this.submit(this.firstPrompt); };
+    const begin = () => { if (!ready) this.connect(true); else this.first(); };
     const first = config.language ? begin : () => this.pickLanguage(begin);
     if (ready && config.language) first(); else setTimeout(first, config.animation ? INTRO_MS : 0);
     this.draw();
@@ -161,7 +165,7 @@ export class App {
     const bottom = this.overlay ? this.overlay.render(cols, rows) : this.inputBlock(cols, rows);
     const top = [];
     if (this.busy) top.push(...this.busyLines(cols, rows - bottom.lines.length - 2));
-    for (const q of this.queue) top.push(`  ${fg(theme.faint, t('queued'))} ${fg(theme.muted, truncate(q.replace(/\n/g, ' '), cols - 16))}`);
+    for (const q of this.queue) top.push(`  ${fg(theme.faint, t('queued'))} ${fg(theme.muted, truncate(q.shown.replace(/\n/g, ' '), cols - 16))}`);
     if (this.logo) {
       const still = !config.animation || Date.now() > this.logo.until;
       const room = rows - bottom.lines.length - top.length - 3;
@@ -316,10 +320,10 @@ export class App {
     this.last = 'logo';
   }
 
-  flash(text) {
+  flash(text, ms = 2500) {
     this.toast = text;
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => { this.toast = null; this.draw(); }, 2500);
+    this.toastTimer = setTimeout(() => { this.toast = null; this.draw(); }, ms);
     this.draw();
   }
 
@@ -334,7 +338,7 @@ export class App {
     const typing = Date.now() - (this.lastKey || 0) < 600;
     if (this.overlay instanceof Approval && (this.overlay.calm ||= !typing) === false) {
       this.lastKey = Date.now();
-      if (ev.type === 'paste') this.editor.paste(ev.text); else if (ev.ch || ev.name === 'backspace') this.editor.key(ev, this.cols - 6);
+      if (ev.type === 'paste') this.pasted(ev.text); else if (ev.ch || ev.name === 'backspace') this.editor.key(ev, this.cols - 6);
       this.draw();
       return;
     }
@@ -348,8 +352,32 @@ export class App {
       return;
     }
     this.lastKey = Date.now();
-    if (ev.type === 'paste') { this.editor.paste(ev.text); this.menuHidden = null; } else this.onKey(ev);
+    // Without bracketed paste a dropped file arrives as one fast run of letters.
+    if (ev.type === 'paste' || (ev.name === 'text' && picturesIn(ev.ch, this.cwd))) { this.pasted(ev.text ?? ev.ch); this.menuHidden = null; } else this.onKey(ev);
     this.draw();
+  }
+
+  /** Pasted text goes in as it is, files of pictures dropped on the window as pictures. */
+  pasted(text) {
+    // Some terminals answer "paste" with nothing at all when the clipboard holds a picture.
+    if (!text) { this.attach(fromClipboard, { quiet: true }); return; }
+    const files = /^[/!]/.test(this.editor.value) ? null : picturesIn(text, this.cwd);
+    if (files) this.attach(() => loadAll(files)); else this.editor.paste(text);
+  }
+
+  /** Puts pictures into the message. Enter waits until they are there. */
+  attach(find, { quiet = false } = {}) {
+    const slow = setTimeout(() => !quiet && this.flash(t('image.loading')), 200);
+    const job = Promise.resolve(this.attaching).then(find).then((images) => {
+      for (const i of images) this.editor.attach(i);
+      if (images.length) { this.toast = null; this.menuHidden = null; } else if (!quiet) this.flash(t('image.none'));
+      return images.length > 0 || quiet;
+    }, (e) => { this.flash(e.message, 6000); return false; }).finally(() => {
+      clearTimeout(slow);
+      if (this.attaching === job) this.attaching = null;
+      this.draw();
+    });
+    this.attaching = job;
   }
 
   /** Ctrl+C with nothing left to stop: the second one in a row ends the program. */
@@ -370,6 +398,7 @@ export class App {
     }
     if (k.ctrl && k.name === 'd' && !this.editor.value) { this.exit(); return; }
     if (k.ctrl && k.name === 'l') { this.screen.clear(); return; }
+    if ((k.ctrl || k.alt) && k.name === 'v') { this.attach(fromClipboard); return; }
     if (k.name === 'escape') {
       if (menu.length) this.menuHidden = this.editor.value;
       else if (this.busy) this.interrupt();
@@ -390,11 +419,12 @@ export class App {
       // Shift+Enter, Alt+Enter and Ctrl+J add a line, and so does a trailing backslash.
       if (k.shift || k.alt || k.ctrl) { this.editor.insert('\n'); return; }
       if (this.editor.value[this.editor.pos - 1] === '\\') { this.editor.key({ name: 'backspace' }, 1); this.editor.insert('\n'); return; }
-      const text = this.editor.expand().trim(), shown = this.editor.value.trim();
+      if (this.attaching) { this.attaching.then((ok) => { if (ok) { this.onKey(k); this.draw(); } }); return; }
+      const text = this.editor.expand().trim(), shown = this.editor.value.trim(), images = this.editor.attached();
       if (!text) return;
-      if (!recognise(text)) this.editor.remember(text);
+      if (!recognise(text)) this.editor.remember(untagged(text, images));
       this.editor.clear();
-      this.submit(text, shown);
+      this.submit(text, { shown, images });
       return;
     }
     const was = this.editor.value;
@@ -423,7 +453,7 @@ export class App {
 
   // ---------------------------------------------------------------- turns
 
-  submit(text, shown = text) {
+  submit(text, { shown = text, images = [] } = {}) {
     const owners = recognise(text);
     if (owners) { this.addKey(owners, text.trim()); return; }
     if (/^\/[a-z]/i.test(text) && !text.includes('\n')) {
@@ -433,13 +463,16 @@ export class App {
       if (COMMANDS.includes(c)) { this.command(c, rest.join(' ')); return; }
       if (!name.includes('/')) { this.flash(t('cmd.unknown', name)); return; }
     }
-    if (this.busy) { this.queue.push(text); this.draw(); return; }
+    if (this.busy) { this.queue.push({ text, shown, images }); this.draw(); return; }
     if (text.startsWith('!')) { this.runOwn(text.slice(1).trim()); return; }
-    if (!this.model) { this.editor.set(text); this.connect(true); return; }
+    if (!this.model) { this.editor.restore(text, images); this.connect(true); return; }
+    const stuck = images.length && (this.model.images === false ? t('image.blind', this.model.name)
+      : weight(this.session.history) + weight([{ images }]) > ROOM ? t('image.tooMany') : null);
+    if (stuck) { this.notice(stuck, 'warn'); this.editor.restore(text, images); this.draw(); return; }
     this.settleLogo();
     this.printUser(shown);
-    this.session.title ||= text.replace(/\s+/g, ' ').slice(0, 80);
-    this.session.history.push({ role: 'user', text });
+    this.session.title ||= (untagged(text, images) || text).replace(/\s+/g, ' ').slice(0, 80);
+    this.session.history.push({ role: 'user', text, ...(images.length ? { images } : {}) });
     this.turn();
   }
 
@@ -507,7 +540,18 @@ export class App {
     this.draw();
   }
 
+  /** One question at a time: a model can want several things at once. */
   ask(req) {
+    const { signal } = this.busy.abort;
+    const answer = (this.asking || Promise.resolve()).then(() => {
+      if (signal.aborted) return { yes: false, stop: true };
+      return this.mode === 'full' ? { yes: true } : this.question(req);
+    });
+    this.asking = answer;
+    return answer;
+  }
+
+  question(req) {
     this.endText();
     return new Promise((ok) => {
       const b = this.busy, { signal } = b.abort;
@@ -519,11 +563,12 @@ export class App {
         this.parked = null;
         signal.removeEventListener('abort', drop);
         // Codex takes no explanation with a refusal, so it goes in as the next message.
-        if (answer.message && provider(this.model.provider).kind === 'codex') this.queue.unshift(answer.message);
+        if (answer.message && provider(this.model.provider).kind === 'codex') this.queue.unshift({ text: answer.message, shown: answer.message });
+        if (answer.all) this.setMode('full');
         ok(answer);
         if (answer.stop) b.abort.abort(); // also keeps queued messages from starting the next turn
         this.draw();
-      });
+      }, { all: this.mode !== 'plan' });
       const drop = () => panel.done({ yes: false, stop: true });
       signal.addEventListener('abort', drop, { once: true });
       this.parked = this.overlay;
@@ -555,9 +600,31 @@ export class App {
     saveSession(session);
     if (!process.stdout.isTTY) return;
     this.draw();
-    if (this.queue.length && !b.abort.signal.aborted) this.submit(this.queue.shift());
-    else if (this.queue.length) { this.editor.set(this.queue.splice(0).join('\n')); this.draw(); }
+    if (this.queue.length && !b.abort.signal.aborted) this.next();
+    else if (this.queue.length) {
+      const left = this.queue.splice(0);
+      this.editor.restore(left.map((q) => q.text).join('\n'), left.flatMap((q) => q.images || []));
+      this.draw();
+    }
   }
+
+  /** Sends what came with the command, once. */
+  first() {
+    const text = this.firstPrompt, files = this.firstFiles;
+    this.firstPrompt = null;
+    this.firstFiles = [];
+    if (!files.length) { if (text) this.submit(text); return; }
+    this.attach(() => loadAll(files));
+    this.attaching.then((ok) => {
+      if (!text) return;
+      this.editor.insert(text);
+      if (ok) this.onKey({ name: 'enter' });
+      this.draw();
+    });
+  }
+
+  /** Sends the message that has waited the longest. */
+  next() { const { text, ...rest } = this.queue.shift(); this.submit(text, rest); }
 
   interrupt() {
     const b = this.busy;
@@ -578,7 +645,7 @@ export class App {
     this.busy = null;
     this.printTool({ kind: 'shell', title: command }, { ok: !r.code, note: r.code ? t('out.code', r.code) : '', output: r.output });
     this.session.history.push({ role: 'user', text: `I ran this command myself: ${command}\n\n${r.output.slice(-8000)}${r.code ? `\n[exit code ${r.code}]` : ''}` });
-    if (this.queue.length) this.submit(this.queue.shift());
+    if (this.queue.length) this.next();
   }
 
   // ---------------------------------------------------------------- commands
@@ -591,6 +658,7 @@ export class App {
       connect: () => this.connect(),
       effort: () => this.pickEffort(),
       mode: () => this.pickMode(),
+      image: () => this.attach(!arg ? fromClipboard : () => loadAll(picturesIn(arg, this.cwd, { relative: true }) || [arg])),
       new: () => this.fresh(),
       resume: () => this.pickSession(),
       compact: () => this.compact(),
@@ -622,7 +690,7 @@ export class App {
     setAccent(provider(m.provider).color);
     this.window = m.context;
     if (!this.logo) this.notice(t('model.now', m.name, provider(m.provider).name));
-    if (this.firstPrompt) { const p = this.firstPrompt; this.firstPrompt = null; this.submit(p); }
+    this.first();
     this.draw();
   }
 
@@ -911,7 +979,7 @@ export class App {
     this.settleLogo();
     this.print('help', [
       ...this.table(COMMANDS.map((c) => [`/${c}`, t(`cmd.${c}`)])), '',
-      ...this.table(['file', 'own', 'mode', 'line', 'history', 'esc', 'quit'].map((k) => t(`help.${k === 'line' && process.platform === 'darwin' ? 'lineMac' : k}`))),
+      ...this.table([[IMAGE_KEY, t('help.image')], ...['file', 'own', 'mode', 'line', 'history', 'esc', 'quit'].map((k) => t(`help.${k === 'line' && process.platform === 'darwin' ? 'lineMac' : k}`))]),
     ]);
   }
 }

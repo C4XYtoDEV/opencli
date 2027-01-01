@@ -115,7 +115,7 @@ test('changing the model keeps the conversation, without the other one’s reaso
 });
 
 test('a refusal with a reason reaches the model, and "stop" ends the turn', async () => {
-  const shell = { tools: [{ name: 'shell', args: { command: 'echo no' } }] };
+  const shell = { tools: [{ name: 'shell', args: { command: 'echo no > b.txt' } }] };
   const srv = await mock(script([shell, { text: 'Understood.' }, shell, { text: 'this must not appear' }])), session = newSession(folder());
   saveConfig({ custom: { base: srv.url } });
   const model = { id: 'c1', provider: 'custom', efforts: [] };
@@ -130,7 +130,7 @@ test('a refusal with a reason reaches the model, and "stop" ends the turn', asyn
 });
 
 test('modes: plan changes nothing, edit asks only for commands', async () => {
-  const both = { tools: [{ name: 'edit', args: { path: 'a.txt', old_text: 'one', new_text: '1' } }, { name: 'shell', args: { command: 'echo ok' } }, { name: 'write', args: { path: '.git/hooks/pre-commit', content: 'x' } }] };
+  const both = { tools: [{ name: 'edit', args: { path: 'a.txt', old_text: 'one', new_text: '1' } }, { name: 'shell', args: { command: 'echo ok > b.txt' } }, { name: 'write', args: { path: '.git/hooks/pre-commit', content: 'x' } }] };
   const srv = await mock(script([both, { text: '.' }, both, { text: '.' }])), cwd = folder();
   saveConfig({ custom: { base: srv.url } });
   const model = { id: 'c2', provider: 'custom', efforts: [] };

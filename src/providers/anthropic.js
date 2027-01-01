@@ -1,5 +1,6 @@
 // Claude through the official SDK: Anthropic's API, and the Claude models on OpenCode.
 import { t } from '../i18n.js';
+import { base64, parts, withoutPictures } from '../images.js';
 import { ApiError, describe } from './http.js';
 
 const MAX_OUTPUT = 128000;
@@ -41,10 +42,12 @@ async function friendly(e) {
   return e;
 }
 
-export function toClaude(history, provider) {
+export const claudePicture = (i) => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: base64(i) } });
+
+export function toClaude(history, provider, sees = true) {
   const out = [];
   for (const h of history) {
-    if (h.role === 'user') out.push({ role: 'user', content: h.text });
+    if (h.role === 'user') out.push({ role: 'user', content: !h.images?.length ? h.text : sees ? parts(h, claudePicture, (text) => ({ type: 'text', text })) : withoutPictures(h) });
     else if (h.role === 'assistant') {
       // Replies go back exactly as they came, thinking included: the API checks that.
       if (h.raw?.kind === 'claude' && h.raw.provider === provider) { out.push({ role: 'assistant', content: h.raw.content }); continue; }
@@ -61,7 +64,7 @@ export async function streamClaude({ base, key, bearer, provider, model, system,
   const api = await client({ base, key, bearer });
   const direct = provider === 'anthropic';
   const fallback = direct && FALLBACK.test(model.id);
-  const messages = toClaude(history, provider);
+  const messages = toClaude(history, provider, model.images !== false);
   const params = {
     model: model.id,
     max_tokens: Math.min(model.output || 32000, MAX_OUTPUT),

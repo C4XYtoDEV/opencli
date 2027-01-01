@@ -6,7 +6,9 @@ import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { globMatcher, inside, isBinary, listFiles, nameIn } from './files.js';
 import { t } from './i18n.js';
+import { identify } from './images.js';
 import { killTree, which } from './proc.js';
+import { onlyReads } from './readonly.js';
 import { diffLines } from './tui/diff.js';
 
 const WIN = process.platform === 'win32';
@@ -34,7 +36,7 @@ function readText(file, label) {
   try { buf = fs.readFileSync(file); } catch (e) {
     throw new ToolError(e.code === 'ENOENT' ? `File not found: ${label}` : e.code === 'EISDIR' ? `${label} is a directory. Use glob to list it.` : `Cannot read ${label}: ${e.message}`, t({ ENOENT: 'note.noFile', EISDIR: 'note.isFolder' }[e.code] || 'note.unreadable'));
   }
-  if (isBinary(buf)) throw new ToolError(`${label} is a binary file (${buf.length} bytes).`, t('note.binary'));
+  if (isBinary(buf)) throw new ToolError(`${label} is a binary file (${buf.length} bytes).${identify(buf) ? ' It is a picture: you see pictures only when the user attaches them to a message, for example with @path.' : ''}`, t('note.binary'));
   return buf.toString('utf8');
 }
 
@@ -218,7 +220,7 @@ export async function runTool(call, ctx) {
     const hidden = !tool.readOnly && (tool.paths?.(args) || []).some((p) => /[\\/]\.git([\\/]|$)/i.test(full(ctx, p)));
     const mode = ctx.mode();
     const key = outside ? `outside:${tool.kind}:${title}` : tool.kind === 'shell' ? `shell:${args.command}` : 'edits';
-    const need = mode !== 'full' && (hidden || (!ctx.allowed.has(key) && (outside || tool.kind === 'shell' || (!tool.readOnly && mode === 'ask'))));
+    const need = mode !== 'full' && (hidden || (!ctx.allowed.has(key) && (outside || (tool.kind === 'shell' ? !onlyReads(args.command, ctx.cwd) : !tool.readOnly && mode === 'ask'))));
     if (need) {
       const a = await ctx.ask({ kind: tool.kind, title, outside, diffs: prepared ? [{ path: title, diff: prepared.diff }] : null });
       if (!a.yes) {

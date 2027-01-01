@@ -6,6 +6,7 @@ import { Editor } from '../src/tui/editor.js';
 import { Markdown, renderMarkdown } from '../src/tui/markdown.js';
 import { diffLines, countDiff, parseUnified, renderDiff } from '../src/tui/diff.js';
 import { hero } from '../src/logo.js';
+import { Approval } from '../src/ui.js';
 
 setColorDepth(24);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -134,4 +135,36 @@ test('logo: fits every terminal size and settles', () => {
       assert.ok(rows.every((l) => width(l) <= c), `${c}x${r} t=${t}`);
     }
   }
+});
+
+test('pictures in the text field: one Backspace takes a whole one, and only those still there are sent', () => {
+  const e = new Editor();
+  e.insert('look');
+  e.attach({ file: 'x', name: 'a.png' });
+  e.attach({ file: 'y', name: null });
+  e.insert('ok');
+  assert.equal(e.value, 'look [image #1: a.png] [image #2] ok');
+  assert.deepEqual(e.attached().map((i) => i.file), ['x', 'y']);
+  for (let i = 0; i < 4; i++) e.key({ name: 'backspace' }, 80);
+  assert.equal(e.value, 'look [image #1: a.png] ');
+  const images = e.attached(), text = e.value;
+  assert.deepEqual(images.map((i) => i.tag), ['[image #1: a.png]']);
+  e.clear();
+  assert.deepEqual(e.attached(), []);
+  e.restore(text, images);
+  assert.equal(e.attached().length, 1);
+  e.attach({ file: 'z', name: null });
+  assert.match(e.value, /\[image #3\]/); // numbers are never used twice
+});
+
+test('the question: 3 stays "no", 4 ends all questions and is not offered while planning', () => {
+  const press = (o, ...names) => { const got = []; const a = new Approval({ kind: 'shell', title: 'npm test' }, (r) => got.push(r), o); for (const n of names) a.key(n.length === 1 ? { name: n, ch: n } : { name: n }); return { got, a }; };
+  assert.deepEqual(press({}, '1').got, [{ yes: true, always: false, all: false }]);
+  assert.deepEqual(press({}, '2').got, [{ yes: true, always: true, all: false }]);
+  assert.deepEqual(press({}, '3').got, []);
+  assert.deepEqual(press({}, '4').got, [{ yes: true, always: false, all: true }]);
+  assert.deepEqual(press({}, 'up', 'enter').got, [{ yes: true, always: false, all: true }]);
+  assert.deepEqual(press({ all: false }, '4').got, []);
+  assert.match(press({}).a.render(100, 30).lines.join('\n'), /until I quit OpenCLI/);
+  assert.doesNotMatch(press({ all: false }).a.render(100, 30).lines.join('\n'), /until I quit OpenCLI/);
 });

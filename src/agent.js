@@ -10,6 +10,7 @@ import { provider, realKey } from './providers/index.js';
 import { streamResponses } from './providers/responses.js';
 import { config } from './config.js';
 import { t } from './i18n.js';
+import { attachMentioned, ROOM, weight } from './images.js';
 import { runTool, shell, TOOLS } from './tools.js';
 
 const MAX_STEPS = 200;
@@ -27,7 +28,7 @@ export function systemPrompt(cwd) {
   return `You are OpenCLI, a coding agent in the user's terminal. You work on the files in the working directory with the tools you have.
 
 - Answer in the user's language. Be direct and brief; the terminal is narrow, so prefer short paragraphs to wide tables.
-- @path in a message points at that file or folder.
+- @path in a message points at that file or folder. Pictures come before the text, named like the places in the text that mean them.
 - Look at the relevant files before you change them, and follow the style they already use.
 - Do what was asked and no more. When something is ambiguous but cheap to undo, choose sensibly and say what you chose.
 - After a change, check it when there is a quick way to, such as the project's tests or a build. Report honestly what you ran and what failed.
@@ -68,14 +69,15 @@ async function runThroughCli(session, p, o) {
   const run = p.kind === 'codex' ? runCodex : runClaudeCode;
   const state = (session.backend[p.id] ||= { id: null, seen: 0 });
   const { history } = session;
-  const text = history.at(-1).text;
+  const { text, images = [] } = history.at(-1);
   let said = '';
   const emit = (ev) => { if (ev.type === 'text') said += ev.delta; o.emit(ev); };
   const go = () => {
     // Another model answered in between, so this one gets the part it missed.
     const missed = history.slice(state.seen, -1);
     const prompt = missed.length ? `Earlier conversation with another model, for context:\n\n${transcript(missed)}\n\n---\n\n${text}` : text;
-    return run({ ...o, emit, mode: o.mode(), text: prompt, state });
+    const pictures = [...missed.flatMap((h) => h.images || []).slice(-10), ...images];
+    return run({ ...o, emit, mode: o.mode(), text: prompt, images: o.model.images === false ? [] : pictures, state });
   };
   try {
     let r = await go();
@@ -148,6 +150,8 @@ export async function compact(session, { model, effort, signal, emit }) {
  */
 export async function runTurn(session, o) {
   const p = provider(o.model.provider);
+  // Claude Code looks up @path by itself.
+  if (p.kind !== 'claude-code' && o.model.images !== false && weight(session.history) < ROOM) await attachMentioned(session.history.at(-1), session.cwd, (text) => o.emit({ type: 'notice', level: 'warn', text }));
   if (p.kind === 'codex' || p.kind === 'claude-code') return runThroughCli(session, p, { ...o, cwd: session.cwd });
   if (o.model.context && o.context > o.model.context * COMPACT_AT && session.history.length > 2) {
     const last = session.history.pop();

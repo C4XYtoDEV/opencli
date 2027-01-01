@@ -6,6 +6,7 @@ import { App, MODES, VERSION } from './app.js';
 import { runTurn } from './agent.js';
 import { config, listSessions, newSession, saveConfig, saveSession } from './config.js';
 import { setLang, systemLang, t } from './i18n.js';
+import { loadAll } from './images.js';
 import { CMD } from './proc.js';
 import { stop } from './providers/codex.js';
 import { models, provider, PROVIDERS, status } from './providers/index.js';
@@ -28,7 +29,7 @@ async function readStdin() {
   return Buffer.concat(parts).toString('utf8').trim();
 }
 
-async function once(text, { cwd, mode }) {
+async function once(text, { cwd, mode, files }) {
   const model = config.current;
   if (!model || status(provider(model.provider)) !== 'ready') fail(t('cli.connectFirst', CMD));
   const piped = process.stdin.isTTY ? '' : await readStdin();
@@ -36,7 +37,9 @@ async function once(text, { cwd, mode }) {
   if (!text) fail(t('cli.question', CMD));
   const session = newSession(cwd);
   session.title = text.slice(0, 80);
-  session.history.push({ role: 'user', text });
+  const images = (await loadAll(files).catch((e) => fail(e.message))).map((i, n) => ({ ...i, tag: t('image.tag', n + 1, i.name) }));
+  if (images.length && model.images === false) fail(t('image.blind', model.name));
+  session.history.push({ role: 'user', text, ...(images.length ? { images } : {}) });
   const abort = new AbortController();
   process.on('SIGINT', () => abort.abort());
   let wrote = '';
@@ -66,7 +69,7 @@ export async function main(argv) {
     args = parseArgs({
       args: argv, allowPositionals: true,
       options: {
-        print: { type: 'boolean', short: 'p' }, continue: { type: 'boolean', short: 'c' }, model: { type: 'string', short: 'm' }, mode: { type: 'string' },
+        print: { type: 'boolean', short: 'p' }, continue: { type: 'boolean', short: 'c' }, model: { type: 'string', short: 'm' }, mode: { type: 'string' }, image: { type: 'string', short: 'i', multiple: true },
         cwd: { type: 'string' }, 'no-animation': { type: 'boolean' }, version: { type: 'boolean', short: 'v' }, help: { type: 'boolean', short: 'h' },
       },
     });
@@ -77,12 +80,13 @@ export async function main(argv) {
   if (o.mode && !MODES.includes(o.mode)) fail(t('cli.noMode', o.mode, MODES.join(', ')));
   const cwd = path.resolve(o.cwd || process.cwd());
   if (!fs.existsSync(cwd)) fail(t('cli.noFolder', cwd));
+  const files = (o.image || []).map((f) => path.resolve(f));
   process.chdir(cwd);
   if (o['no-animation']) config.animation = false;
   if (o.model) saveConfig({ current: await findModel(o.model) });
 
   const text = positionals.join(' ').trim();
-  if (o.print || !process.stdin.isTTY || !process.stdout.isTTY) { await once(text, { cwd, mode: o.mode }); return; }
+  if (o.print || !process.stdin.isTTY || !process.stdout.isTTY) { await once(text, { cwd, mode: o.mode, files }); return; }
   const session = o.continue ? listSessions(cwd)[0] : null;
-  await new App({ cwd, session, prompt: text, mode: o.mode }).run();
+  await new App({ cwd, session, prompt: text, files, mode: o.mode }).run();
 }

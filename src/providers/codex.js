@@ -3,11 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { t } from '../i18n.js';
+import { parts } from '../images.js';
 import { nameIn } from '../files.js';
 import { killTree, launch, readLines, which } from '../proc.js';
 import { parseUnified } from '../tui/diff.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 let server = null;
 
 export const installed = () => !!which('codex');
@@ -83,7 +84,7 @@ export async function listModels() {
   const s = await connect();
   const { data } = await s.call('model/list', {});
   return data.filter((m) => !m.hidden).map((m) => ({
-    id: m.model, name: m.displayName, note: m.description, isDefault: m.isDefault,
+    id: m.model, name: m.displayName, note: m.description, isDefault: m.isDefault, images: m.inputModalities?.includes('image'),
     efforts: m.supportedReasoningEfforts.map((e) => e.reasoningEffort).filter((e) => e !== 'persistent'),
   }));
 }
@@ -110,7 +111,7 @@ const changeDiff = (c) => (c.kind.type === 'update' || /^@@ /m.test(c.diff)
   : c.diff.replace(/\n$/, '').split('\n').map((text, i) => ({ op: c.kind.type === 'delete' ? '-' : '+', text, a: i + 1, b: i + 1 })));
 
 /** Runs one turn. `state` keeps the Codex thread id between turns. */
-export async function runCodex({ model, effort, mode, cwd, text, state, emit, ask, signal }) {
+export async function runCodex({ model, effort, mode, cwd, text, images = [], state, emit, ask, signal }) {
   const s = await connect();
   const rules = policy(mode, cwd);
   const open = { model: model.id, cwd, approvalPolicy: rules.approvalPolicy, sandbox: rules.sandbox };
@@ -185,7 +186,7 @@ export async function runCodex({ model, effort, mode, cwd, text, state, emit, as
 
   try {
     await s.call('turn/start', {
-      threadId: state.id, input: [{ type: 'text', text, text_elements: [] }], model: model.id, cwd,
+      threadId: state.id, input: parts({ text, images }, (i) => ({ type: 'localImage', path: i.file }), (s) => ({ type: 'text', text: s, text_elements: [] })), model: model.id, cwd,
       ...(effort && model.efforts?.includes(effort) ? { effort } : {}), approvalPolicy: rules.approvalPolicy, sandboxPolicy: rules.sandboxPolicy,
     });
     await finished;

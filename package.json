@@ -1,6 +1,6 @@
 {
   "name": "opencli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A coding agent for your terminal. One interface for Codex, Claude Code, OpenRouter, OpenCode, NVIDIA and local models.",
   "type": "module",
   "bin": { "open": "bin/open.js", "opencli": "bin/opencli.js" },

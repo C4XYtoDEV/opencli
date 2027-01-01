@@ -78,6 +78,8 @@ Switch models in the middle of a conversation with `/model`. The new model gets 
 | `/language` | language: English, Polski, Українська |
 | `/theme`, `/logo` | dark or light background, play the animation again |
 | `@file` | point at a file |
+| Alt+V, on a Mac and Linux Ctrl+V | attach the picture from the clipboard |
+| `/image`, `/image file.png` | the same, or attach a file |
 | `!command` | run a command yourself; the model sees the result |
 | Alt+Enter, on a Mac Ctrl+J | new line |
 | Esc | stop the model |
@@ -85,10 +87,22 @@ Switch models in the middle of a conversation with `/model`. The new model gets 
 
 Modes:
 
-- **Ask**: the agent reads on its own and asks before it changes anything. Models on an API key also ask before every command. This is the default.
+- **Ask**: the agent reads on its own and asks before it changes anything. This is the default.
 - **Edit**: changes project files without asking, asks about the rest.
 - **Plan**: only reads and plans.
-- **Never ask**: does everything by itself, outside the project too. It can only be turned on with `/mode` or `--mode full`, and is never remembered.
+- **Never ask**: does everything by itself, outside the project too. You turn it on with `/mode`, with `--mode full`, or by choosing **4** when the agent asks for something. It lasts until you quit and is never remembered.
+
+Commands that only look at the project, such as `git status`, `git log`, `ls` or `grep`, run without a question in every mode that runs commands. OpenCLI goes by a list of what it knows to be harmless. Anything else still asks: a command that writes, reaches outside the project or contains something OpenCLI can't check. Rules you set up in Claude Code to be asked stay in force.
+
+### Pictures
+
+Drag a picture into the window, press Alt+V (Ctrl+V on a Mac and Linux), or write `@photo.png`. Press Backspace right after its name to take it out again.
+
+- PNG, JPEG, GIF and WebP work everywhere. Others, such as BMP, TIFF or HEIC, work when your system can open them.
+- Large pictures are made smaller before they are sent, to at most 2000 pixels on the longer side.
+- Not every model can see pictures. If yours can't, OpenCLI says so.
+- On Linux the clipboard needs `wl-paste` or `xclip`, and resizing needs ImageMagick.
+- From a script: `open -p -i photo.png "what is in this picture?"`. On a Mac, type `opencli` instead of `open`.
 
 Without the interface, for example in a script:
 
@@ -103,6 +117,8 @@ Put instructions for the agent in an `AGENTS.md` or `CLAUDE.md` file in your pro
 ## Where your data is
 
 Settings, history and conversations are in the `.opencli` folder in your home folder. API keys are in `keys.json` there, in **plain text**, as in many tools of this kind, so don't share that file. Set `OPENCLI_HOME` to use another folder.
+
+Pictures you attach are copied to the `images` folder there, so that a conversation still has them when you come back to it. A copy is deleted 60 days after you last attached it.
 
 Signing in to ChatGPT and Claude is handled by their official programs. OpenCLI never sees your passwords or tokens.
 

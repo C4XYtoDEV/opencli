@@ -1,11 +1,15 @@
 // OpenAI Responses API: OpenAI itself, and the GPT, Grok and Muse models on OpenCode.
 import { t } from '../i18n.js';
-import { ApiError, adaptive, post, sse } from './http.js';
+import { base64, parts, withoutPictures } from '../images.js';
+import { ApiError, adaptive, dropped, post, sse } from './http.js';
 
-export function toInput(history, origin) {
+const say = (text) => ({ type: 'input_text', text });
+const picture = (i) => ({ type: 'input_image', image_url: `data:${i.type};base64,${base64(i)}` });
+
+export function toInput(history, origin, sees = true) {
   const out = [];
   for (const h of history) {
-    if (h.role === 'user') out.push({ role: 'user', content: [{ type: 'input_text', text: h.text }] });
+    if (h.role === 'user') out.push({ role: 'user', content: !h.images?.length ? [say(h.text)] : sees ? parts(h, picture, say) : [say(withoutPictures(h))] });
     else if (h.role === 'assistant') {
       if (h.raw?.kind === 'responses' && h.raw.origin === origin) { out.push(...h.raw.items); continue; }
       if (h.text) out.push({ role: 'assistant', content: [{ type: 'output_text', text: h.text }] });
@@ -24,12 +28,12 @@ const replayable = (items) => items
 export async function streamResponses({ base, key, provider, model, system, history, tools, effort, signal, emit }) {
   const origin = `${provider}/${model.id}`;
   const res = await adaptive(origin, (off) => {
-    const body = { model: model.id, stream: true, store: false, instructions: system, input: toInput(history, origin) };
+    const body = { model: model.id, stream: true, store: false, instructions: system, input: toInput(history, origin, model.images !== false && !off.has('images')) };
     if (!off.has('include')) body.include = ['reasoning.encrypted_content'];
     if (tools.length && !off.has('tools')) body.tools = tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.schema, strict: false }));
     if (model.efforts?.length && !off.has('effort')) body.reasoning = { summary: 'auto', ...(effort && model.efforts.includes(effort) ? { effort } : {}) };
     return post(`${base}/responses`, { headers: { authorization: `Bearer ${key}` }, body, signal, onRetry: (n, ms) => emit({ type: 'retry', n, ms }) });
-  }, (name) => name === 'tools' && emit({ type: 'notice', level: 'warn', text: t('reply.noTools') }));
+  }, dropped(emit), history.some((h) => h.images?.length));
 
   let text = '', final = null;
   const items = [];

@@ -33,6 +33,7 @@ export default {
   'always.write': 'Tak, i nie pytaj więcej o zmiany w plikach',
   'always.read': 'Tak, i nie pytaj więcej o ten plik',
   'always.other': 'Tak, i nie pytaj więcej o to działanie',
+  'always.all': 'Tak, i nie pytaj o nic, dopóki nie zamknę OpenCLI',
   'always.place': 'Tak, i nie pytaj więcej o to miejsce',
   'ask.files': (c) => `… i jeszcze ${n(c, 'plik', 'pliki', 'plików')}`,
   'ask.lines': (c) => `… jeszcze ${lines(c)}, powiększ okno, żeby zobaczyć całość`,
@@ -52,6 +53,7 @@ export default {
   'cmd.connect': 'podłącz konto albo klucz API',
   'cmd.effort': 'jak długo model ma myśleć',
   'cmd.mode': 'na co agent potrzebuje zgody',
+  'cmd.image': 'dodaj zdjęcie ze schowka albo z pliku',
   'cmd.new': 'zacznij nową rozmowę',
   'cmd.resume': 'wróć do wcześniejszej rozmowy',
   'cmd.compact': 'streść rozmowę i zwolnij miejsce',
@@ -111,6 +113,14 @@ export default {
   'cmd.busy': 'Najpierw przerwij pracę klawiszem Esc.',
   'turn.stopped': 'Przerwane. Napisz, co dalej.',
   'turn.done': (time) => `gotowe w ${time}`,
+  'image.tag': (id, name) => `[zdjęcie #${id}${name ? `: ${name}` : ''}]`,
+  'image.loading': 'Dodaję zdjęcie…',
+  'image.none': 'W schowku nie ma zdjęcia. Skopiuj je albo przeciągnij plik na to okno.',
+  'image.missing': (name) => `Nie mogę otworzyć ${name}.`,
+  'image.format': (name) => `Nie umiem odczytać ${name} jako zdjęcia. PNG i JPEG działają zawsze.`,
+  'image.tooBig': (name) => `Plik ${name} jest za duży i nie udało się go zmniejszyć.`,
+  'image.tooMany': 'W tej rozmowie nie zmieści się więcej zdjęć. Zacznij nową przez /new albo skróć tę przez /compact.',
+  'image.blind': (model) => `${model} nie widzi zdjęć. Wybierz inny model przez /model i wyślij wiadomość jeszcze raz.`,
   'paste.lines': (id, c) => `[wklejony tekst #${id}, ${lines(c)}]`,
   'paste.chars': (id, c) => `[wklejony tekst #${id}, ${n(c, 'znak', 'znaki', 'znaków')}]`,
 
@@ -215,6 +225,7 @@ export default {
   'info.empty': 'pusty',
   'info.tokens': (used, all) => `${used}${all ? ` z ${all}` : ''} tokenów`,
   'info.inOut': (i, o, cost) => `${i} wejście, ${o} wyjście${cost ? `, ok. ${cost}` : ''}`,
+  'help.image': 'dodaj zdjęcie ze schowka, możesz też przeciągnąć tu plik',
   'help.file': ['@plik', 'wskaż plik, podpowiem nazwę'],
   'help.own': ['!polecenie', 'uruchom polecenie samodzielnie, model zobaczy wynik'],
   'help.mode': ['Shift+Tab', 'przełącz tryb: Pytam, Edycje, Plan'],
@@ -261,6 +272,7 @@ export default {
   'net.cut': 'Połączenie urwało się w trakcie odpowiedzi.',
   'reply.broken': 'Dostawca przerwał odpowiedź.',
   'reply.none': 'Model nie przysłał żadnej odpowiedzi.',
+  'reply.noImages': 'Ten model nie widzi zdjęć, więc dostał sam tekst.',
   'reply.noTools': 'Ten model nie obsługuje narzędzi, więc będzie tylko rozmawiał. Do pracy na plikach wybierz inny przez /model.',
   'reply.fallback': (from, to) => `${from} odmówił, odpowiada ${to || 'inny model'}.`,
   'reply.tooLong': 'Odpowiedź urwała się na limicie długości. Napisz „kontynuuj”.',
@@ -290,6 +302,7 @@ Opcje
   -p, --print             wypisz samą odpowiedź, bez interfejsu
   -c, --continue          ostatnia rozmowa z tego folderu
   -m, --model DOST/ID     model, np. openrouter/openai/gpt-6.3-astra
+  -i, --image PLIK        dołącz zdjęcie (można powtórzyć)
       --mode TRYB         ${modes}
       --cwd FOLDER        folder, w którym ma pracować
       --no-animation      bez animacji logo

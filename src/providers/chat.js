@@ -1,13 +1,20 @@
 // OpenAI Chat Completions: OpenRouter, NVIDIA, most OpenCode models, custom servers.
 import { t } from '../i18n.js';
-import { ApiError, adaptive, post, sse } from './http.js';
+import { base64, parts, withoutPictures } from '../images.js';
+import { ApiError, adaptive, dropped, post, sse } from './http.js';
 
-export function toMessages(history, origin) {
+const asParts = (c) => (typeof c === 'string' ? [{ type: 'text', text: c }] : c);
+const join = (a, b) => (typeof a === 'string' && typeof b === 'string' ? `${a}\n\n${b}` : [...asParts(a), ...asParts(b)]);
+const picture = (i) => ({ type: 'image_url', image_url: { url: `data:${i.type};base64,${base64(i)}` } });
+
+export function toMessages(history, origin, sees = true) {
   const out = [];
   for (const h of history) {
-    // Some chat templates refuse two user messages in a row, which an interrupted turn leaves behind.
-    if (h.role === 'user') { if (out.at(-1)?.role === 'user') out.at(-1).content += `\n\n${h.text}`; else out.push({ role: 'user', content: h.text }); }
-    else if (h.role === 'assistant') {
+    if (h.role === 'user') {
+      const content = !h.images?.length ? h.text : sees ? parts(h, picture, (text) => ({ type: 'text', text })) : withoutPictures(h);
+      // Some chat templates refuse two user messages in a row, which an interrupted turn leaves behind.
+      if (out.at(-1)?.role === 'user') out.at(-1).content = join(out.at(-1).content, content); else out.push({ role: 'user', content });
+    } else if (h.role === 'assistant') {
       const m = { role: 'assistant', content: h.text || (h.toolCalls?.length ? null : '') };
       if (h.toolCalls?.length) m.tool_calls = h.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } }));
       // Reasoning goes back only to the model that wrote it.
@@ -21,7 +28,7 @@ export function toMessages(history, origin) {
 export async function streamChat({ base, key, provider, model, system, history, tools, effort, signal, emit }) {
   const origin = `${provider}/${model.id}`;
   const res = await adaptive(origin, (off) => {
-    const body = { model: model.id, stream: true, messages: [{ role: 'system', content: system }, ...toMessages(history, origin)] };
+    const body = { model: model.id, stream: true, messages: [{ role: 'system', content: system }, ...toMessages(history, origin, model.images !== false && !off.has('images'))] };
     if (!off.has('usage')) body.stream_options = { include_usage: true };
     if (tools.length && !off.has('tools')) body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } }));
     if (!off.has('max')) body.max_tokens = Math.min(model.output || 16384, 32000);
@@ -29,7 +36,7 @@ export async function streamChat({ base, key, provider, model, system, history, 
       if (provider === 'openrouter') body.reasoning = { effort }; else body.reasoning_effort = effort;
     }
     return post(`${base}/chat/completions`, { headers: key ? { authorization: `Bearer ${key}` } : {}, body, signal, onRetry: (n, ms) => emit({ type: 'retry', n, ms }) });
-  }, (name) => name === 'tools' && emit({ type: 'notice', level: 'warn', text: t('reply.noTools') }));
+  }, dropped(emit), history.some((h) => h.images?.length));
 
   let text = '', stop = null, usage = null, thought = '', thoughtField = null;
   const calls = [], details = [];

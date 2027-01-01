@@ -38,7 +38,8 @@ export async function post(url, { headers = {}, body, signal, onRetry, tries = 4
       const text = await res.text().catch(() => '');
       failure = new ApiError(describe(res.status, text), { status: res.status, body: text });
     }
-    const again = !res || res.status === 429 || res.status === 408 || res.status >= 500;
+    // Some local servers say 500 when the model cannot see pictures, and waiting will not change that.
+    const again = !res || res.status === 429 || res.status === 408 || (res.status >= 500 && !/image input|mmproj/i.test(failure.body));
     if (!again || n >= tries) throw failure;
     const after = Number(res?.headers.get('retry-after'));
     if (after > 60) throw failure;
@@ -81,18 +82,26 @@ export async function* sse(res) {
 // drop the field the error names, try again, and remember it for that model.
 const quirks = new Map();
 const OPTIONAL = [
+  // Not when it is this one picture that is wrong, and not every server answers with a proper status.
+  { name: 'images', re: /image|vision|mmproj|multi-?modal|content\b.{0,80}\b(string|text)\b/i, not: /too (large|big|many)|size|exceed|dimension|corrupt|decod|invalid image|base64|media.?type|format/i },
   { name: 'tools', re: /\btools?\b|function.?call/i },
   { name: 'effort', re: /reasoning|effort|thinking/i },
   { name: 'max', re: /max_(completion_|output_)?tokens|maximum context|too (large|many) .*tokens/i },
   { name: 'usage', re: /stream_options|include_usage/i },
   { name: 'include', re: /\binclude\b|encrypted_content/i },
 ];
-export async function adaptive(key, send, onDrop) {
+/** Tells the person what the model turned out not to do. */
+export const dropped = (emit) => (name) => {
+  const text = name === 'tools' ? t('reply.noTools') : name === 'images' ? t('reply.noImages') : null;
+  if (text) emit({ type: 'notice', level: 'warn', text });
+};
+export async function adaptive(key, send, onDrop, pictures = false) {
   const off = quirks.get(key) || new Set();
   for (;;) {
     try { return await send(off); } catch (e) {
-      const hit = (e.status === 400 || e.status === 422 || (e.status === 404 && /tool/i.test(e.body)))
-        && OPTIONAL.find((o) => !off.has(o.name) && o.re.test(e.body || e.message));
+      const said = e.body || e.message, known = e.status === 400 || e.status === 422 || (e.status === 404 && /tool/i.test(said));
+      const hit = OPTIONAL.find((o) => !off.has(o.name) && o.re.test(said) && !o.not?.test(said)
+        && (o.name === 'images' ? pictures && (known || [404, 415, 500, 501].includes(e.status)) : known));
       if (!hit) throw e;
       off.add(hit.name);
       quirks.set(key, off);

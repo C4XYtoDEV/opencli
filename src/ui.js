@@ -140,14 +140,15 @@ export class Field {
 }
 
 export class Approval {
-  constructor(req, done) {
+  /** `all` offers to stop asking altogether. It comes last, so that 3 always means no. */
+  constructor(req, done, { all = true } = {}) {
     this.req = req;
     this.done = done;
     this.index = 0;
     this.editor = null;
     const kind = ['shell', 'edit', 'write', 'read'].includes(req.kind) ? req.kind : 'other', title = t(`ask.${kind}`);
     this.title = req.outside && req.kind !== 'read' ? t('ask.outside', title) : title;
-    this.options = [t('ask.yes'), t(`always.${req.outside ? 'place' : kind}`), t('ask.no')];
+    this.options = [t('ask.yes'), t(`always.${req.outside ? 'place' : kind}`), t('ask.no'), ...(all ? [t('always.all')] : [])];
   }
 
   render(cols, rows) {
@@ -179,14 +180,14 @@ export class Approval {
       out.push('', ` ${keysHint(['Enter', t('key.send')], ['Esc', t('key.back')])}`);
     } else {
       this.options.forEach((o, i) => out.push(` ${i === this.index ? fg(theme.accent, '›') : ' '} ${fg(theme.muted, `${i + 1}`)} ${i === this.index ? bold(fg(theme.ink, o)) : fg(theme.text, o)}`));
-      out.push('', ` ${keysHint(['Enter', t('key.confirm')], ['1–3', t('key.direct')], ['Esc', t('key.refuse')])}`);
+      out.push('', ` ${keysHint(['Enter', t('key.confirm')], [`1–${this.options.length}`, t('key.direct')], ['Esc', t('key.refuse')])}`);
     }
     return { lines: out, cursor };
   }
 
   choose(i) {
     if (i === 2) { this.editor = new Editor(); return; }
-    this.done({ yes: true, always: i === 1 });
+    this.done({ yes: true, always: i === 1, all: i === 3 });
   }
 
   key(k) {
@@ -198,10 +199,10 @@ export class Approval {
       return;
     }
     if (k.name === 'escape' || (k.ctrl && k.name === 'c')) this.done({ yes: false, stop: true });
-    else if (k.name === 'up') this.index = (this.index + 2) % 3;
-    else if (k.name === 'down' || k.name === 'tab') this.index = (this.index + 1) % 3;
+    else if (k.name === 'up') this.index = (this.index + this.options.length - 1) % this.options.length;
+    else if (k.name === 'down' || k.name === 'tab') this.index = (this.index + 1) % this.options.length;
     else if (k.name === 'enter') this.choose(this.index);
-    else if (/^[123]$/.test(k.ch || '')) this.choose(k.ch - 1);
+    else if (/^[1-9]$/.test(k.ch || '') && this.options[k.ch - 1]) this.choose(k.ch - 1);
   }
 
   paste(text) { this.editor?.insert(text.replace(/\n/g, ' ')); }

@@ -32,6 +32,7 @@ export default {
   'always.write': 'Yes, and don’t ask about file changes again',
   'always.read': 'Yes, and don’t ask about this file again',
   'always.other': 'Yes, and don’t ask about this action again',
+  'always.all': 'Yes, and don’t ask about anything until I quit OpenCLI',
   'always.place': 'Yes, and don’t ask about this location again',
   'ask.files': (c) => `… and ${n(c, 'more file', 'more files')}`,
   'ask.lines': (c) => `… ${n(c, 'more line', 'more lines')}, enlarge the window to see everything`,
@@ -51,6 +52,7 @@ export default {
   'cmd.connect': 'connect an account or an API key',
   'cmd.effort': 'how long the model should think',
   'cmd.mode': 'what the agent needs your approval for',
+  'cmd.image': 'attach a picture from the clipboard or a file',
   'cmd.new': 'start a new conversation',
   'cmd.resume': 'go back to an earlier conversation',
   'cmd.compact': 'summarise the conversation to free up space',
@@ -110,6 +112,14 @@ export default {
   'cmd.busy': 'Stop the current work with Esc first.',
   'turn.stopped': 'Stopped. Say what to do next.',
   'turn.done': (time) => `done in ${time}`,
+  'image.tag': (id, name) => `[image #${id}${name ? `: ${name}` : ''}]`,
+  'image.loading': 'Adding the picture…',
+  'image.none': 'There is no picture on the clipboard. Copy one, or drag its file into this window.',
+  'image.missing': (name) => `I can’t open ${name}.`,
+  'image.format': (name) => `I can’t read ${name} as a picture. PNG and JPEG always work.`,
+  'image.tooBig': (name) => `${name} is too large, and I couldn’t make it smaller.`,
+  'image.tooMany': 'This conversation has no room for more pictures. Start a new one with /new, or shorten it with /compact.',
+  'image.blind': (model) => `${model} can’t see pictures. Choose another one with /model, then send the message again.`,
   'paste.lines': (id, c) => `[pasted text #${id}, ${lines(c)}]`,
   'paste.chars': (id, c) => `[pasted text #${id}, ${n(c, 'character')}]`,
 
@@ -214,6 +224,7 @@ export default {
   'info.empty': 'empty',
   'info.tokens': (used, all) => `${used}${all ? ` of ${all}` : ''} tokens`,
   'info.inOut': (i, o, cost) => `${i} in, ${o} out${cost ? `, about ${cost}` : ''}`,
+  'help.image': 'attach a picture from the clipboard, or drag its file here',
   'help.file': ['@file', 'point at a file, I’ll suggest names'],
   'help.own': ['!command', 'run a command yourself, the model will see the result'],
   'help.mode': ['Shift+Tab', 'switch the mode: Ask, Edit, Plan'],
@@ -260,6 +271,7 @@ export default {
   'net.cut': 'The connection dropped in the middle of the answer.',
   'reply.broken': 'The provider broke off the answer.',
   'reply.none': 'The model sent no answer.',
+  'reply.noImages': 'This model can’t see pictures, so it got only the text.',
   'reply.noTools': 'This model can’t use tools, so it will only talk. To work on files, choose another with /model.',
   'reply.fallback': (from, to) => `${from} declined, ${to || 'another model'} is answering.`,
   'reply.tooLong': 'The answer hit the length limit. Type “continue”.',
@@ -289,6 +301,7 @@ Options
   -p, --print             print only the answer, without the interface
   -c, --continue          the last conversation from this folder
   -m, --model PROV/ID     model, e.g. openrouter/openai/gpt-6.3-astra
+  -i, --image FILE        attach a picture (can be repeated)
       --mode MODE         ${modes}
       --cwd FOLDER        folder to work in
       --no-animation      no logo animation

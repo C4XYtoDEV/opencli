@@ -5,8 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { inside, nameIn } from '../files.js';
 import { t } from '../i18n.js';
+import { parts } from '../images.js';
 import { killTree, launch, readLines, which } from '../proc.js';
+import { onlyReads } from '../readonly.js';
 import { diffLines } from '../tui/diff.js';
+import { claudePicture } from './anthropic.js';
 
 export const installed = () => !!which('claude');
 
@@ -18,7 +21,11 @@ export const MODELS = [
 ].map((m) => ({ ...m, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }));
 
 function env() {
-  const e = { ...process.env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }; // a turn ends when the answer does
+  const e = {
+    ...process.env,
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', // a turn ends when the answer does
+    CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: '1', // a question does not say which folder a command would start in
+  };
   // Variables that would make the child think it runs inside another Claude session.
   for (const k of Object.keys(e)) if (/^CLAUDECODE$|^CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION|CHILD)/.test(k)) delete e[k];
   return e;
@@ -64,7 +71,7 @@ function made(result, kind, i) {
   return kind === 'write' ? diffLines('', lf(i.content).replace(/\n$/, '')) : null;
 }
 
-export function runClaudeCode({ model, effort, mode, cwd, text, state, emit, ask, allowed, signal }) {
+export function runClaudeCode({ model, effort, mode, cwd, text, images = [], state, emit, ask, allowed, signal }) {
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--permission-prompt-tool', 'stdio', '--permission-mode', MODE[mode], '--disallowedTools', WITHOUT, '--model', model.id];
   if (effort && model.efforts?.includes(effort)) args.push('--effort', effort);
@@ -82,14 +89,14 @@ export function runClaudeCode({ model, effort, mode, cwd, text, state, emit, ask
     signal.addEventListener('abort', abort, { once: true });
     child.stderr.on('data', (d) => { errors = (errors + d).slice(-2000); });
     child.stdin.on('error', () => {});
-    send({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: state.id || '' });
+    send({ type: 'user', message: { role: 'user', content: images.length ? parts({ text, images }, claudePicture, (s) => ({ type: 'text', text: s })) : text }, parent_tool_use_id: null, session_id: state.id || '' });
 
     const titleOf = (name, kind, i) => String(kind === 'shell' ? i.command
       : kind === 'other' ? `${name} ${i.description || i.query || ''}`.trim()
         : rel(i.file_path || i.notebook_path) || i.pattern || i.url || i.query || '');
 
     /** Answers "may I use this tool?". */
-    async function permission({ tool_name: name, input: i = {}, decision_reason: reason }) {
+    async function permission({ tool_name: name, input: i = {}, decision_reason: reason, decision_reason_type: why, matched_ask_rule: rule, server_policy_ask_only: policy }) {
       if (name === 'ExitPlanMode') {
         // Leaving plan mode is the user's move (Shift+Tab), so the plan is shown and the turn ends.
         let plan = i.plan || '';
@@ -103,7 +110,11 @@ export function runClaudeCode({ model, effort, mode, cwd, text, state, emit, ask
       const title = titleOf(name, kind, i);
       const key = kind === 'shell' ? `shell:${i.command}` : outside ? `outside:${kind}:${title}` : kind === 'edit' || kind === 'write' ? 'edits'
         : name === 'WebFetch' && URL.canParse(i.url) ? `web:${new URL(i.url).host}` : `tool:${name}`;
-      if (!allowed.has(key)) {
+      // Claude Code also stops at commands that only read. Its own doubts are settled here, but a
+      // rule or hook somebody set up to be asked is theirs.
+      const looks = kind === 'shell' && [undefined, null, 'other', 'subcommandResults'].includes(why) && !rule && !policy
+        && !i.dangerouslyDisableSandbox && onlyReads(i.command, cwd, { ps: name === 'PowerShell' });
+      if (!looks && !allowed.has(key)) {
         const details = Object.entries(i).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n');
         const a = await ask({
           kind, outside, reason: typeof reason === 'string' ? reason : null, title: kind === 'other' ? `${name}\n${details}` : title,

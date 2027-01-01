@@ -63,6 +63,8 @@ test('modes: what asks, what runs, what is refused', async () => {
   await edit.call('write', { path: 'a.txt', content: 'x' });
   assert.equal(edit.asked.length, 0);
   await edit.call('shell', { command: 'echo 1' });
+  assert.equal(edit.asked.length, 0, 'looking around needs no permission');
+  await edit.call('shell', { command: 'echo 1 > b.txt' });
   assert.equal(edit.asked.length, 1);
   await edit.call('write', { path: '../opencli-poza.txt', content: 'x' });
   assert.equal(edit.asked.at(-1).outside, true);
@@ -74,10 +76,10 @@ test('modes: what asks, what runs, what is refused', async () => {
   assert.equal(plan.asked.length, 0);
 
   const ask = setup({ answer: { yes: true, always: true } });
-  await ask.call('shell', { command: 'echo 1' });
-  await ask.call('shell', { command: 'echo 1' });
+  await ask.call('shell', { command: 'echo 1 > b.txt' });
+  await ask.call('shell', { command: 'echo 1 > b.txt' });
   assert.equal(ask.asked.length, 1);
-  await ask.call('shell', { command: 'echo 1; echo 2' });
+  await ask.call('shell', { command: 'echo 1 > b.txt; echo 2' });
   assert.equal(ask.asked.length, 2, 'permission covers only the exact command');
 });
 

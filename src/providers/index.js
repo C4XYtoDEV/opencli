@@ -11,6 +11,9 @@ const install = (npm, script) => (process.platform === 'win32' ? `npm install -g
 const perMillion = (v) => (v == null ? null : Number(v) * 1e6);
 const bearer = (key) => ({ authorization: `Bearer ${key}` });
 
+/** Whether a model takes pictures, from the kinds of input it lists. Undefined when it lists none. */
+const sees = (input) => (Array.isArray(input) ? input.some((x) => String(x).startsWith('image')) : undefined);
+
 // OpenCode publishes, for every model, which API it speaks, its limits and its prices.
 async function openCodeModels(go) {
   const { data } = await getJson(`https://opencode.ai/inference/${go ? 'go/' : ''}v1/models`);
@@ -22,6 +25,7 @@ async function openCodeModels(go) {
     return [{
       id: m.id, name: m.name, api, base: m.api[api].base_url, context: m.limit?.context, output: m.limit?.output,
       efforts: m.capabilities.reasoning?.effort || [],
+      images: sees(m.modalities?.input),
       adaptive: api === 'messages' && /^claude-/.test(m.id) && !/-4-5$/.test(m.id),
       price: go ? null : { input: price.input.price, output: price.output?.price, cached: price.input.cache?.read },
       released: m.release_date,
@@ -38,14 +42,14 @@ async function openAiModels(key) {
   ]);
   const extra = new Map(known.map((m) => [m.id, m]));
   return mine.data.filter((m) => /^(gpt|o\d|codex|chatgpt)/.test(m.id) && !NOT_CHAT.test(m.id)).sort((a, b) => b.created - a.created)
-    .map((m) => { const k = extra.get(m.id); return { id: m.id, name: k?.name || m.id, context: k?.context, output: k?.output, efforts: k?.efforts || [], price: k?.price }; });
+    .map((m) => { const k = extra.get(m.id); return { id: m.id, name: k?.name || m.id, context: k?.context, output: k?.output, efforts: k?.efforts || [], images: k?.images, price: k?.price }; });
 }
 
 async function openRouterModels() {
   const { data } = await getJson('https://openrouter.ai/api/v1/models');
   return data.filter((m) => m.supported_parameters?.includes('tools') && m.architecture?.output_modalities?.includes('text') && !/:(batch|tee)$/.test(m.id))
     .map((m) => ({
-      id: m.id, name: m.name, context: m.context_length, output: m.top_provider?.max_completion_tokens,
+      id: m.id, name: m.name, context: m.context_length, output: m.top_provider?.max_completion_tokens, images: sees(m.architecture?.input_modalities),
       efforts: [...(m.reasoning?.supported_efforts || [])].filter((e) => e !== 'none').reverse(),
       price: { input: perMillion(m.pricing?.prompt), output: perMillion(m.pricing?.completion), cached: perMillion(m.pricing?.input_cache_read) },
     }));
