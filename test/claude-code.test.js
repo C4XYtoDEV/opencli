@@ -1,0 +1,80 @@
+// The Claude Code adapter against a small stand-in for the `claude` program, which speaks
+// the same stream-json lines: one Write that needs a yes, then an answer.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opencli-claude-'));
+const fake = path.join(dir, 'fake.mjs');
+fs.writeFileSync(fake, `#!/usr/bin/env node
+import fs from 'node:fs';
+import readline from 'node:readline';
+const args = process.argv.slice(2), out = (m) => console.log(JSON.stringify({ session_id: 's-1', parent_tool_use_id: null, ...m }));
+fs.appendFileSync(${JSON.stringify(path.join(dir, 'args.log'))}, JSON.stringify(args) + '\\n');
+if (args[args.indexOf('--resume') + 1] === 'gone') { console.error('No conversation found with session ID: gone'); process.exit(1); }
+const say = (text) => { out({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'text' } } }); out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } }); };
+const end = () => out({ type: 'result', subtype: 'success', is_error: false, result: '', modelUsage: { m: { contextWindow: 200000 } } });
+const input = { file_path: process.cwd() + '/n.txt', content: 'a\\nb\\n' };
+readline.createInterface({ input: process.stdin }).on('line', (l) => {
+  const m = JSON.parse(l);
+  if (m.type === 'user') {
+    say('Writing.');
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Write', input }] } });
+    out({ type: 'control_request', request_id: 'r1', request: { subtype: 'can_use_tool', tool_name: 'Write', input } });
+  } else if (m.type === 'control_response') {
+    const r = m.response.response, yes = r.behavior === 'allow';
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: !yes, content: yes ? 'ok' : r.message }] }, tool_result_meta: [{ permission_decision: { decision: yes ? 'accept' : 'reject' } }] });
+    if (!r.interrupt) say(yes ? 'Done.' : 'Heard: ' + r.message);
+    end();
+  } else if (m.type === 'control_request') end();
+});
+`);
+if (process.platform === 'win32') fs.writeFileSync(path.join(dir, 'claude.cmd'), `@"${process.execPath}" "${fake}" %*\r\n`);
+else { fs.copyFileSync(fake, path.join(dir, 'claude')); fs.chmodSync(path.join(dir, 'claude'), 0o755); }
+process.env.PATH = dir + path.delimiter + process.env.PATH;
+const { runClaudeCode } = await import('../src/providers/claude-code.js');
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+async function run(answer, { state = { id: null }, allowed = new Set(), mode = 'ask' } = {}) {
+  const events = [], asked = [];
+  const r = await runClaudeCode({ model: { id: 'opus', efforts: ['high'] }, effort: 'high', mode, cwd: dir, text: 'write "n" & go', state, allowed, signal: new AbortController().signal,
+    emit: (e) => events.push(e), ask: async (q) => { asked.push(q); return answer; } });
+  return { ...r, state, asked, end: events.find((e) => e.type === 'tool_end'), window: events.find((e) => e.context)?.context };
+}
+
+test('a question shows the change, and a yes goes back', async () => {
+  const r = await run({ yes: true });
+  assert.equal(r.text, 'Writing.\n\nDone.');
+  assert.equal(r.state.id, 's-1');
+  assert.equal(r.window, 200000);
+  assert.equal(r.asked[0].title, 'n.txt');
+  assert.equal(r.asked[0].outside, false);
+  assert.deepEqual(r.asked[0].diffs[0].diff.map((d) => d.op + d.text), ['+a', '+b']);
+  assert.equal(r.end.ok, true);
+});
+
+test('a no can carry a reason or stop the turn', async () => {
+  const told = await run({ yes: false, message: 'another name' });
+  assert.match(told.text, /another name/);
+  assert.equal(told.end.note, 'declined');
+  assert.equal((await run({ yes: false, stop: true })).text, 'Writing.');
+});
+
+test('"do not ask again" holds for the next turn, and modes reach the program', async () => {
+  const allowed = new Set();
+  await run({ yes: true, always: true }, { allowed });
+  const again = await run({ yes: false }, { allowed, state: { id: 's-1' }, mode: 'edit' });
+  assert.equal(again.asked.length, 0);
+  const args = JSON.parse(fs.readFileSync(path.join(dir, 'args.log'), 'utf8').trim().split('\n').at(-1));
+  assert.equal(args[args.indexOf('--permission-mode') + 1], 'acceptEdits');
+  assert.equal(args[args.indexOf('--resume') + 1], 's-1');
+  assert.equal(args[args.indexOf('--effort') + 1], 'high');
+});
+
+test('a session that is gone is reported, so that the turn starts over', async () => {
+  const r = await run({ yes: true }, { state: { id: 'gone' } });
+  assert.equal(r.lost, true);
+  assert.equal(r.state.id, null);
+});
