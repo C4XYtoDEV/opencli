@@ -1,6 +1,6 @@
 // Pictures: finding them in text, bringing them to size, and what each kind of model receives.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +12,7 @@ import { mock } from './mock.js';
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'opencli-pics-'));
 process.env.OPENCLI_HOME = home;
 process.env.OPENCODE_API_KEY = 'sk-test-key';
-const { fromClipboard, identify, load, loadAll, mentioned, picturesIn } = await import('../src/images.js');
+const { CLIPBOARD_MAC, fromClipboard, identify, load, loadAll, mentioned, picturesIn } = await import('../src/images.js');
 const { newSession } = await import('../src/config.js');
 const { runTurn } = await import('../src/agent.js');
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -101,6 +101,8 @@ test('@path in a message finds pictures, also with spaces in the name', () => {
 test('the clipboard of a Mac gives a copied picture and a copied file', { skip: !(process.env.CI && process.platform === 'darwin') }, async () => {
   const script = (s) => execFileSync('/usr/bin/osascript', ['-e', s]);
   script(`set the clipboard to (read (POSIX file "${a}") as «class PNGf»)`);
+  const direct = spawnSync('/usr/bin/osascript', ['-e', CLIPBOARD_MAC, path.join(home, 'direct.png')], { encoding: 'utf8' });
+  assert.equal(direct.stderr, ''); // the program itself keeps quiet about these
   const [copied] = await fromClipboard();
   assert.deepEqual([...sized(copied), copied.name], ['image/png', 4, 3, null]);
   script(`set the clipboard to POSIX file "${b}"`);

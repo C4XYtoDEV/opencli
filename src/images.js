@@ -102,12 +102,13 @@ if ($data.GetDataPresent('PNG')) { $png = $data.GetData('PNG') }
 if ($png -is [IO.Stream]) { $out = [IO.File]::Create($env:OPENCLI_OUT); $png.Position = 0; $png.CopyTo($out); $out.Close() }
 elseif ($data.GetDataPresent('Bitmap')) { $data.GetData('Bitmap').Save($env:OPENCLI_OUT, [Drawing.Imaging.ImageFormat]::Png) }`;
 
-const CLIPBOARD_MAC = `on run argv
+// `picture` is a word of AppleScript's own, hence the names.
+export const CLIPBOARD_MAC = `on run argv
   if (clipboard info for «class furl») is not {} then return POSIX path of (the clipboard as «class furl»)
-  set picture to the clipboard as «class PNGf»
-  set target to open for access POSIX file (item 1 of argv) with write permission
-  write picture to target
-  close access target
+  set pngData to the clipboard as «class PNGf»
+  set outFile to open for access POSIX file (item 1 of argv) with write permission
+  write pngData to outFile
+  close access outFile
   return ""
 end run`;
 
