@@ -20,7 +20,7 @@ fs.symlinkSync(path.join(top, 'away'), path.join(cwd, 'link'), 'junction');
 put('app/lib/x.js'); repo('app');
 put('odd/-o', ''); put('odd/y.txt');
 
-const each = (list, want, o) => { for (const c of list) assert.equal(onlyReads(c, cwd, o), want, `${o.ps ? 'PowerShell' : 'sh'}: ${c}`); };
+const each = (list, want, o) => assert.deepEqual(list.filter((c) => onlyReads(c, cwd, o) !== want), [], `${o.ps ? 'PowerShell' : 'sh'}, expected ${want}`);
 
 test('commands that only look run without a question', () => {
   const both = [
@@ -47,7 +47,7 @@ test('anything that changes, runs or leaves the project still asks', () => {
     'git reflog expire --all', 'git worktree add ../x', 'git -c core.pager=x log', 'git --git-dir=x log', 'git --exec-path=x log',
     'git diff --output=a.txt', 'git diff --outpu=a.txt', 'git log --output a.txt', 'git grep --open-files-in-pager=sh x', 'git grep -O x', 'git grep -nOsh x', 'git diff --ext-diff', 'git diff --ext',
     'ls > a.txt', 'ls >> a.txt', 'echo x>a.txt', 'echo x 1>a.txt', 'cat < a.txt', 'ls & rm a.txt', 'ls &', 'ls && rm a.txt', 'ls | sh', 'ls\nrm a.txt', 'echo $(rm a.txt)', 'echo `rm a.txt`', 'echo "$(rm a.txt)"', 'echo $HOME', 'echo "$HOME"', '(rm a.txt)', '{ rm a.txt; }',
-    'cat ../secret.txt', 'cat src/../../secret.txt', 'cat ~/x', 'cat link/key.txt', 'cat li*/key.txt', 'cat link/*', 'ls ../*', 'cat */key.txt', 'cat /etc/passwd', 'cat //server/share/x', 'cat "\\\\server\\share\\x"', 'git -C .. log', 'git diff --no-index a.txt ../secret.txt', 'cat --x=../secret.txt',
+    'cat ../secret.txt', 'cat src/../../secret.txt', 'cat ~/x', 'cat link/key.txt', 'cat li*/key.txt', 'cat link/*', 'ls ../*', 'cat */key.txt', 'cat /etc/passwd', 'cat //server/share/x', 'git -C .. log', 'git diff --no-index a.txt ../secret.txt', 'cat --x=../secret.txt',
     'cd ..; ls', 'cd link; ls', 'cd nowhere; ls', 'cd src; cat ../../secret.txt', 'ls; cd src; cat a.txt', 'cd src | ls', 'cd src || ls', 'cd -', 'cd', 'cd a.txt; ls', 'cd src; cd ..; ls',
     './ls', 'src/one.js', '"ls"', 'l*', 'env', 'printenv', 'node a.js', 'node -v a.js', 'npm test', 'npx x', 'curl x', 'xargs rm', 'sudo ls', 'constructor', '__proto__', 'sed -i s/a/b/ a.txt', 'awk 1 a.txt', 'tail -f a.txt', 'tee a.txt', 'ls | tee a.txt',
     "echo 'x", 'echo "x', 'ls \u0007',
@@ -60,8 +60,10 @@ test('anything that changes, runs or leaves the project still asks', () => {
     'ls {a,../secret.txt}', 'cat <(ls)', 'cat <<EOF\nx\nEOF', 'if true; then ls; fi', 'for f in a b; do ls; done', '! ls', 'ls |& sh', "$'ls'", 'cat a\\', 'date -s 2020-01-01', 'date 010100002020', 'hostname x', 'jq -n env', "jq -n '$ENV'", 'tree -o a.txt', 'file -C -m x', '"c"at ../secret.txt', "cat '..'/secret.txt", 'cat .\\./secret.txt', "cat '*'*",
   ], false, { ps: false });
   each([
-    'ls env:', 'cat env:PATH', 'Get-ChildItem Env:', 'ls hklm:\\software', 'Get-Content a.txt -Wait', 'Get-Content a.txt, ../secret.txt', 'cat a.txt,../secret.txt', "cat 'l*/key.txt'", "cat '~/x'", '& ls', '. ls', 'ls | % { rm a.txt }', 'ls | ForEach-Object Delete', 'Remove-Item a.txt', 'iex x', "git log '--format=a\" --output=x'", "echo 'a''b'", 'git log --% x', '@(ls)', 'ls @x', 'echo \u2018x\u2019; rm a.txt', 'cat a.txt:stream', 'Get-Content -Path:../secret.txt', 'Set-Content a.txt x', 'ls > $null; rm a.txt', 'git\u00a0push', "'x' | sh", 'ls `\nrm',
+    'cat "\\\\server\\share\\x"', 'cat ..\\secret.txt', 'cat src\\..\\..\\secret.txt', 'cd ..\\away; ls', 'git -C ..\\away log', 'cat link\\key.txt', 'ls env:', 'cat env:PATH', 'Get-ChildItem Env:', 'ls hklm:\\software', 'Get-Content a.txt -Wait', 'Get-Content a.txt, ../secret.txt', 'cat a.txt,../secret.txt', "cat 'l*/key.txt'", "cat '~/x'", '& ls', '. ls', 'ls | % { rm a.txt }', 'ls | ForEach-Object Delete', 'Remove-Item a.txt', 'iex x', "git log '--format=a\" --output=x'", "echo 'a''b'", 'git log --% x', '@(ls)', 'ls @x', 'echo \u2018x\u2019; rm a.txt', 'cat a.txt:stream', 'Get-Content -Path:../secret.txt', 'Set-Content a.txt x', 'ls > $null; rm a.txt', 'git\u00a0push', "'x' | sh", 'ls `\nrm',
   ], false, { ps: true });
+  // Elsewhere a backslash is an ordinary letter of a file name.
+  if (WIN) each(['cat "\\\\server\\share\\x"', 'cat "..\\secret.txt"', "cat '..\\secret.txt'"], false, { ps: false });
   assert.equal(onlyReads(undefined, cwd), false);
 });
 

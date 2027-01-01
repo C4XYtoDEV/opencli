@@ -75,7 +75,8 @@ function parse(src, ps) {
 /** Where a word points to. Null for network addresses, which must not even be looked up. */
 function locate(text, dir, ps) {
   if (/^[\\/]{2}/.test(text)) return null;
-  const drive = WIN && !ps && /^\/([a-z])(\/.*)?$/i.exec(text); // Git Bash writes C:\x as /c/x
+  if (ps) return path.resolve(dir, text.replace(/\\/g, '/')); // PowerShell takes both slashes on every system
+  const drive = WIN && /^\/([a-z])(\/.*)?$/i.exec(text); // Git Bash writes C:\x as /c/x
   return path.resolve(dir, drive ? `${drive[1]}:${drive[2] || '/'}` : text);
 }
 
